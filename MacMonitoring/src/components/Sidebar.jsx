@@ -2,12 +2,11 @@ import { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { getCurrentUser, getNewcomer, logout, getVisibleRoutes, isAdmin, getUserMinistries } from "../utils/auth";
 import { getOnlineUsersCount, getOnlineUsers, subscribeOnlineCount } from "../utils/heartbeat";
-import { useTheme } from "../context/ThemeContext";   // ← added
+import Swal from "sweetalert2";
 import logo from "../assets/logo.png";
 
 function Sidebar() {
     const location = useLocation();
-    const { theme, toggleTheme } = useTheme();   // ← added
     const [authVersion, setAuthVersion] = useState(0);
     const [hoveredLink, setHoveredLink] = useState(null);
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -73,6 +72,9 @@ function Sidebar() {
         return () => clearInterval(interval);
     }, [showOnlinePanel, admin]);
 
+    // Dark mode is retired app-wide in ThemeContext.jsx now — nothing left
+    // for Sidebar to do here.
+
     useEffect(() => {
         const handleFullscreenChange = () => {
             const fsElement = document.fullscreenElement
@@ -118,7 +120,25 @@ function Sidebar() {
     };
 
     const isActive = (path) => location.pathname === path;
-    const handleLogout = () => logout();
+
+    // Logout is now much easier to reach (a floating button that doesn't
+    // require opening the mobile menu at all — see below), so it gets a
+    // confirmation step to guard against accidental taps.
+    const handleLogout = () => {
+        Swal.fire({
+            icon: "question",
+            title: "Log out?",
+            text: "You'll need to sign in again to continue.",
+            showCancelButton: true,
+            confirmButtonText: "Yes, log out",
+            cancelButtonText: "Stay logged in",
+            confirmButtonColor: "#dc2626",
+            cancelButtonColor: "#6b7280",
+        }).then((result) => {
+            if (result.isConfirmed) logout();
+        });
+    };
+
     if (!user && !newcomer) return null;
 
     const getRouteIcon = (label) => {
@@ -300,22 +320,6 @@ function Sidebar() {
                                 ))}
                             </div>
                         )}
-
-                        {/* {isAdmin() && (
-                            <span style={{
-                                display: "inline-block",
-                                padding: "2px 8px",
-                                borderRadius: "10px",
-                                background: "linear-gradient(135deg, var(--gold) 0%, var(--gold-hover) 100%)",
-                                color: "#fff",
-                                fontSize: "8px",
-                                fontWeight: "700",
-                                textTransform: "uppercase",
-                                letterSpacing: "1px"
-                            }}>
-                                Admin
-                            </span>
-                        )} */}
                     </>
                 ) : newcomer ? (
                     <>
@@ -409,81 +413,66 @@ function Sidebar() {
                 })}
             </div>
 
-            {/* MAXIMIZE / THEME / LOGOUT */}
-                <div
-                    className="sidebar-bottom-actions"
+            {/* FULL SCREEN / LOGOUT — clearly labeled, two buttons only now
+                that the theme toggle is gone. Logout also has its own
+                always-visible floating shortcut (see below) for phones/
+                tablets, so this row is the "found it inside the menu"
+                fallback for anyone who prefers it there. */}
+            <div
+                className="sidebar-bottom-actions"
+                style={{
+                    padding: "10px 8px",
+                    borderTop: "1px solid var(--gold-transparent-15)",
+                    flexShrink: 0,
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: "8px"
+                }}
+            >
+                <button
+                    onClick={toggleFullscreen}
+                    title={isFullscreen ? "Exit Full Screen" : "Maximize View"}
                     style={{
-                        padding: "8px",
-                        borderTop: "1px solid var(--gold-transparent-15)",
-                        flexShrink: 0,
-                        display: "grid",
-                        gridTemplateColumns: "1fr 1fr 1fr",
-                        gap: "5px"
+                        padding: "10px 6px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--gold-transparent-30)",
+                        background: "var(--card-bg)",
+                        color: "var(--gold)",
+                        fontSize: "11px",
+                        fontWeight: "700",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px"
                     }}
                 >
-                    <button
-                        onClick={toggleFullscreen}
-                        title={isFullscreen ? "Exit Full Screen" : "Maximize View"}
-                        style={{
-                            padding: "8px 4px",
-                            borderRadius: "7px",
-                            border: "1px solid var(--gold-transparent-30)",
-                            background: "var(--card-bg)",
-                            color: "var(--gold)",
-                            fontSize: "10px",
-                            fontWeight: "600",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "3px"
-                        }}
-                    >
-                        {isFullscreen ? "🗗" : "⛶"}
-                    </button>
+                    <span style={{ fontSize: "14px" }}>{isFullscreen ? "🗗" : "⛶"}</span>
+                    <span>{isFullscreen ? "Exit" : "Full Screen"}</span>
+                </button>
 
-                    <button
-                        onClick={toggleTheme}
-                        title={theme === "dark" ? "Light Mode" : "Dark Mode"}
-                        style={{
-                            padding: "8px 4px",
-                            borderRadius: "7px",
-                            border: "1px solid var(--gold-transparent-30)",
-                            background: "var(--card-bg)",
-                            color: "var(--gold)",
-                            fontSize: "10px",
-                            fontWeight: "600",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "3px"
-                        }}
-                    >
-                        {theme === "dark" ? "☀" : "🌙"}
-                    </button>
-
-                    <button
-                        onClick={handleLogout}
-                        title="Logout"
-                        style={{
-                            padding: "8px 4px",
-                            borderRadius: "7px",
-                            border: "1px solid var(--danger-border)",
-                            background: "var(--danger-bg)",
-                            color: "var(--danger-text)",
-                            fontSize: "10px",
-                            fontWeight: "600",
-                            cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "3px"
-                        }}
-                    >
-                        🚪
-                    </button>
-                </div>
+                <button
+                    onClick={handleLogout}
+                    title="Logout"
+                    style={{
+                        padding: "10px 6px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--danger-border)",
+                        background: "var(--danger-bg)",
+                        color: "var(--danger-text)",
+                        fontSize: "11px",
+                        fontWeight: "700",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "6px"
+                    }}
+                >
+                    <span style={{ fontSize: "14px" }}>🚪</span>
+                    <span>Logout</span>
+                </button>
+            </div>
         </>
     );
 
@@ -552,6 +541,42 @@ function Sidebar() {
                 }}
             >
                 {isFullscreen ? "🗗" : "⛶"}
+            </button>
+
+            {/* ════════════════════════════════════════════════════════════
+                Floating Logout Button — always on screen, on every device,
+                without needing to open the hamburger menu first. This is
+                the direct fix for "logout is hard to find on phone/iPad":
+                it's now one visible, labeled tap away no matter where you
+                are in the app. Confirmation prevents accidental logouts
+                now that it's this easy to reach. ═══════════════════════ */}
+            <button
+                onClick={handleLogout}
+                className="logout-fab-btn"
+                aria-label="Logout"
+                title="Logout"
+                style={{
+                    position: "fixed",
+                    bottom: "16px",
+                    right: "16px",
+                    zIndex: 1100,
+                    padding: "10px 16px",
+                    borderRadius: "999px",
+                    border: "1px solid var(--danger-border)",
+                    background: "var(--danger-bg)",
+                    color: "var(--danger-text)",
+                    fontSize: "13px",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    boxShadow: "0 4px 14px rgba(0,0,0,0.35)",
+                    transition: "all 0.2s ease"
+                }}
+            >
+                <span style={{ fontSize: "15px" }}>🚪</span>
+                <span>Logout</span>
             </button>
 
             {/* Mobile Overlay */}
@@ -821,6 +846,9 @@ function Sidebar() {
                 }
                 .mobile-overlay {
                     display: none !important;
+                }
+                .logout-fab-btn:hover {
+                    filter: brightness(1.05);
                 }
                 @media (max-width: 1024px) {
                     .sidebar {

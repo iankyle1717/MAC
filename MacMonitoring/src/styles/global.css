@@ -9,15 +9,24 @@
     --shadow: 0 10px 30px rgba(0,0,0,0.08);
 }
 
+/* ════════════════════════════════════════════════════════════════════════
+   DARK MODE RETIRED. This selector used to swap in a genuinely dark palette
+   whenever something added a "dark" class to the page (see the old
+   ThemeToggle component, which did this independently of the theme system
+   below — two uncoordinated switches was the actual source of the random
+   contrast bugs). It's kept here only as a no-op safety net: if a "dark"
+   class ever ends up on the page again from old cached code, it now has
+   zero visual effect, because these values are identical to :root above.
+   ════════════════════════════════════════════════════════════════════════ */
 .dark {
-    --bg: #0b0f19;
-    --sidebar: rgba(17, 24, 39, 0.95);
-    --card: rgba(20, 27, 45, 0.95);
-    --text: #f9fafb;
-    --secondary: #9ca3af;
-    --border: rgba(255,255,255,0.06);
-    --primary: #d6b16d;
-    --shadow: 0 10px 40px rgba(0,0,0,0.45);
+    --bg: #f4f6f9;
+    --sidebar: #ffffff;
+    --card: #ffffff;
+    --text: #111827;
+    --secondary: #6b7280;
+    --border: #e5e7eb;
+    --primary: #c9a45c;
+    --shadow: 0 10px 30px rgba(0,0,0,0.08);
 }
 
 /* =========================
@@ -1063,15 +1072,15 @@ body {
 }
 
 /* =========================
-   DARK MODE FIXES
+   DARK MODE FIXES (retired — kept as harmless no-op selectors)
 ========================= */
 
 .dark .attendance-table tbody tr:nth-child(even) {
-    background: rgba(255,255,255,0.02);
+    background: rgba(255,255,255,0.015);
 }
 
 .dark .attendance-table tbody tr:hover {
-    background: rgba(255,255,255,0.05);
+    background: rgba(255,255,255,0.04);
 }
 
 /* =========================
@@ -3987,52 +3996,60 @@ button:hover {
 }
 /* =========================================================
    THEME VARIABLES
+   Dark mode has been retired app-wide. This single :root block is now the
+   ONLY palette — clean, light, gold-accented. [data-theme="light"] and
+   [data-theme="dark"] are kept below as harmless no-op safety nets: if any
+   leftover code (old cache, browser storage, etc.) ever sets that attribute
+   again, it now renders identically to the values below instead of
+   reintroducing a dark look.
    ========================================================= */
 :root {
   /* Sidebar / shell backgrounds */
-  --sidebar-start: #1a1a2e;
-  --sidebar-mid: #16213e;
-  --sidebar-end: #0f3460;
+  --sidebar-start: #f8f9fa;
+  --sidebar-mid: #ffffff;
+  --sidebar-end: #e9ecef;
 
   /* Gold accent scale */
-  --gold: #c9a45c;
-  --gold-hover: #b8934a;
-  --gold-transparent-15: rgba(201, 164, 92, 0.15);
-  --gold-transparent-20: rgba(201, 164, 92, 0.20);
-  --gold-transparent-25: rgba(201, 164, 92, 0.25);
-  --gold-transparent-30: rgba(201, 164, 92, 0.30);
+  --gold: #b8934a;
+  --gold-hover: #a08240;
+  --gold-transparent-15: rgba(184, 147, 74, 0.15);
+  --gold-transparent-20: rgba(184, 147, 74, 0.20);
+  --gold-transparent-25: rgba(184, 147, 74, 0.25);
+  --gold-transparent-30: rgba(184, 147, 74, 0.30);
 
   /* Typography */
-  --text-main: #ffffff;
-  --text-secondary: rgba(255, 255, 255, 0.8);
-  --text-muted: rgba(255, 255, 255, 0.6);
-  --text-faint: rgba(255, 255, 255, 0.5);
-  --text-very-faint: rgba(255, 255, 255, 0.35);
-  --text-active-nav: #1a1a2e;   /* dark text on gold button */
+  --text-main: #1a1a2e;
+  --text-secondary: rgba(0, 0, 0, 0.8);
+  --text-muted: rgba(0, 0, 0, 0.6);
+  --text-faint: rgba(0, 0, 0, 0.5);
+  --text-very-faint: rgba(0, 0, 0, 0.35);
+  --text-active-nav: #ffffff;   /* white text on gold button */
 
   /* Surfaces */
-  --card-bg: rgba(201, 164, 92, 0.08);
-  --item-bg: rgba(255, 255, 255, 0.03);
-  --item-border: rgba(255, 255, 255, 0.05);
+  --card-bg: rgba(184, 147, 74, 0.08);
+  --item-bg: rgba(0, 0, 0, 0.03);
+  --item-border: rgba(0, 0, 0, 0.05);
 
   /* Danger / logout */
-  --danger-text: #fca5a5;
-  --danger-bg: rgba(220, 38, 38, 0.10);
-  --danger-border: rgba(220, 38, 38, 0.30);
+  --danger-text: #dc2626;
+  --danger-bg: rgba(220, 38, 38, 0.08);
+  --danger-border: rgba(220, 38, 38, 0.25);
 
   /* FABs & mobile buttons */
-  --fab-bg: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+  --fab-bg: linear-gradient(135deg, #ffffff 0%, #f0f0f5 100%);
 
   /* Overlays & panels */
-  --panel-bg: linear-gradient(180deg, #1a1a2e 0%, #16213e 100%);
-  --overlay-bg: rgba(0, 0, 0, 0.6);
+  --panel-bg: linear-gradient(180deg, #ffffff 0%, #f8f9fa 100%);
+  --overlay-bg: rgba(0, 0, 0, 0.4);
 
   /* Page body */
-  --body-bg: #0f0f1a;
+  --body-bg: #f0f0f5;
 }
 
-/* Light mode overrides */
-[data-theme="light"] {
+/* No-op safety nets — see comment above. Both attribute values now render
+   the exact same clean palette as :root. */
+[data-theme="light"],
+[data-theme="dark"] {
   --sidebar-start: #f8f9fa;
   --sidebar-mid: #ffffff;
   --sidebar-end: #e9ecef;
@@ -4049,7 +4066,7 @@ button:hover {
   --text-muted: rgba(0, 0, 0, 0.6);
   --text-faint: rgba(0, 0, 0, 0.5);
   --text-very-faint: rgba(0, 0, 0, 0.35);
-  --text-active-nav: #ffffff;   /* white text on gold button */
+  --text-active-nav: #ffffff;
 
   --card-bg: rgba(184, 147, 74, 0.08);
   --item-bg: rgba(0, 0, 0, 0.03);
