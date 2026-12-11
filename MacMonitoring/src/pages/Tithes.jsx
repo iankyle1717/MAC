@@ -189,6 +189,9 @@ function Tithes() {
     const [filterTribe, setFilterTribe] = useState("ALL");
     const [sortOrder, setSortOrder] = useState("asc");
     const [activeTab, setActiveTab] = useState("month");
+    const [showAppreciationModal, setShowAppreciationModal] = useState(false);
+    const [appreciationYear, setAppreciationYear] = useState(() => new Date().getFullYear().toString());
+    const [appreciationLeaderId, setAppreciationLeaderId] = useState("");
 
     const [selectedMonth, setSelectedMonth] = useState(() => {
         const now = new Date();
@@ -592,14 +595,14 @@ function Tithes() {
         };
 
         if (activeTab === "month") {
-            const numCols = 12;
+            const numCols = 13;
             const wsData = [
                 ["MAC TLDA CHURCH"],
                 ["Combined Tithes Record"],
                 [`Period: ${selectedMonth}`],
                 [`Generated: ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}`],
                 [],
-                ["No.", "Full Name", "Gross Income", "Week 1", "Week 2", "Week 3", "Week 4", "Total Tithes", "Expected (10%)", "Variance", "Status", "Remarks"]
+                ["No.", "Full Name", "Gross Income", "Week 1", "Week 2", "Week 3", "Week 4", "Week 5", "Total Tithes", "Expected (10%)", "Variance", "Status", "Remarks"]
             ];
 
             let rowNum = 1;
@@ -613,10 +616,10 @@ function Tithes() {
                 const expected = gross * 0.1;
                 const variance = total - expected;
                 const consistent = isConsistent(leader, total, selectedMonth);
-                const slots = Array.from({ length: 4 }, (_, i) => monthlyTithes[i]?.amount || 0);
+                const slots = Array.from({ length: 5 }, (_, i) => monthlyTithes.find(t => Number(t.week_number) === i + 1)?.amount || 0);
                 wsData.push([
                     rowNum++, getDisplayName(leader), gross || "—",
-                    slots[0] || "—", slots[1] || "—", slots[2] || "—", slots[3] || "—",
+                    ...slots.map(amount => amount || "—"),
                     total || "—", expected ? expected.toFixed(2) : "—", variance ? variance.toFixed(2) : "—",
                     consistent ? "CONSISTENT" : "INCONSISTENT",
                     consistent ? "Faithful" : (gross > 0 ? "Below 10%" : "No gross set")
@@ -628,7 +631,7 @@ function Tithes() {
             wsData.push(["", "", "", "", "", "", "", "TOTAL INCONSISTENT", stats.inconsistent.length, "", "", ""]);
             wsData.push(["", "", "", "", "", "", "", "GRAND TOTAL", dataRowCount, "", "", ""]);
             const ws = XLSX.utils.aoa_to_sheet(wsData);
-            ws["!cols"] = [{ wch: 6 }, { wch: 35 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 20 }];
+            ws["!cols"] = [{ wch: 6 }, { wch: 35 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 20 }];
             styleTitleBlock(ws, numCols);
             styleHeaderRow(ws, 5, numCols);
             styleDataRows(ws, 6, dataRowCount, numCols, { 10: (val) => val === "CONSISTENT" ? consistentStyle : inconsistentStyle });
@@ -762,7 +765,160 @@ function Tithes() {
 
         } else {
             const numCols = 7;
-            const [year, month] = selectedMonth.split("-");
+        
+    // ── Appreciation Letter Generator ─────────────────────────────────────
+    const getAppreciationRecords = (yearValue, leadersToPrint) => {
+        return leadersToPrint.map((leader) => {
+            const partner = getCombinedPartner(leader);
+            const monthlyAmounts = Array.from({ length: 12 }, (_, index) => {
+                const monthKey = `${yearValue}-${String(index + 1).padStart(2, "0")}`;
+                const ownAmount = getMonthlyTotal(leader.id, monthKey);
+                const partnerAmount = partner ? getMonthlyTotal(partner.id, monthKey) : 0;
+                return ownAmount + partnerAmount;
+            });
+
+            // Gross income follows the existing Gross Manager rule:
+            // monthly override when present, otherwise the leader's default gross.
+            const yearlyGross = Array.from({ length: 12 }, (_, index) => {
+                const monthKey = `${yearValue}-${String(index + 1).padStart(2, "0")}`;
+                return Number(getEffectiveGross(leader, monthKey)) || 0;
+            }).reduce((sum, amount) => sum + amount, 0);
+
+            return {
+                id: leader.id,
+                name: getDisplayName(leader),
+                monthlyAmounts,
+                total: monthlyAmounts.reduce((sum, amount) => sum + amount, 0),
+                gross: yearlyGross,
+            };
+        });
+    };
+
+    const escapePrintHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[char]));
+
+    const printAppreciationLetters = (bulk) => {
+        const yearValue = String(appreciationYear).trim();
+        if (!/^\d{4}$/.test(yearValue)) {
+            Swal.fire({ icon: "warning", title: "Invalid year", text: "Please enter a valid four-digit year." });
+            return;
+        }
+
+        let selectedLeaders = bulk
+            ? displayLeaders
+            : displayLeaders.filter((leader) => String(leader.id) === String(appreciationLeaderId));
+
+        if (!bulk && !appreciationLeaderId) {
+            Swal.fire({ icon: "warning", title: "Select a leader", text: "Please select a leader first." });
+            return;
+        }
+        if (!selectedLeaders.length) {
+            Swal.fire({ icon: "info", title: "No records found", text: "There are no leaders to print using the current filters." });
+            return;
+        }
+
+        const records = getAppreciationRecords(yearValue, selectedLeaders);
+        const printWindow = window.open("", "_blank");
+        if (!printWindow) {
+            Swal.fire({ icon: "error", title: "Pop-up blocked", text: "Please allow pop-ups for this site, then try printing again." });
+            return;
+        }
+
+        const money = (amount) => Number(amount || 0).toLocaleString("en-PH", {
+            minimumFractionDigits: 0, maximumFractionDigits: 2
+        });
+        const monthHeaders = MONTH_NAMES.map((name) => `<th>${name}</th>`).join("");
+        const pages = records.map((record) => {
+            const monthCells = record.monthlyAmounts.map((amount) =>
+                `<td>${amount > 0 ? money(amount) : "—"}</td>`
+            ).join("");
+
+            return `
+                <section class="print-page letter-front">
+                    <div class="watercolor watercolor-one"></div>
+                    <div class="watercolor watercolor-two"></div>
+                    <div class="letter-content">
+                        <div class="salutation">Dear ${escapePrintHtml(record.name)},</div>
+                        <p>Thank you for your generosity toward our church (<strong>Modern Acts Church - Cabangan</strong>). Your tithes enable us to continue our service to the Lord. However, your continuing financial support for the church demonstrates your faith in God's plan and how He cares for His sheep.</p>
+                        <p>Your tithing faithfulness is appreciated, so we'd like to let you know that your tithes from January to December ${escapePrintHtml(yearValue)} (last week of December not included) are included below.</p>
+                        <p>Please let me know if you need anything clarified or corrected.</p>
+                        <p class="blessing">God bless! <strong>2 Corinthians 9:7</strong> states that "God loves a cheerful giver."</p>
+                        <p class="signature">Sincerely,<br><strong>Finance Department</strong></p>
+                    </div>
+                    <table class="record-table">
+                        <thead><tr><th class="name-col"></th>${monthHeaders}<th class="total-col">TOTAL</th><th class="gross-col">Gross</th></tr></thead>
+                        <tbody><tr><td class="name-col">${escapePrintHtml(record.name)}</td>${monthCells}<td class="total-col">${money(record.total)}</td><td class="gross-col">${money(record.gross)}</td></tr></tbody>
+                    </table>
+                </section>
+                <section class="print-page letter-back">
+                    <div class="watercolor watercolor-one"></div>
+                    <div class="watercolor watercolor-two"></div>
+                    <div class="leaf left-leaf"></div>
+                    <div class="leaf right-leaf"></div>
+                    <div class="back-message">
+                        <div class="thank-you">Thank you!</div>
+                        <div class="department">FROM FINANCE DEPARTMENT</div>
+                        <div class="church-name"><span class="facebook-mark">f</span> Modern Acts Church - Cabangan</div>
+                    </div>
+                </section>`;
+        }).join("");
+
+        printWindow.document.open();
+        printWindow.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Appreciation Letters - ${escapePrintHtml(yearValue)}</title>
+<style>
+    @page { size: A4 landscape; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; color: #344238; font-family: Georgia, "Times New Roman", serif; }
+    .print-page { position: relative; width: 297mm; height: 210mm; overflow: hidden; page-break-after: always; break-after: page; background: #fff; }
+    .print-page:last-child { page-break-after: auto; break-after: auto; }
+    .watercolor { position: absolute; pointer-events: none; filter: blur(1px); opacity: .58; }
+    .watercolor-one { width: 48%; height: 82%; left: -9%; top: -20%; background: radial-gradient(ellipse at 42% 36%, rgba(193,210,194,.72) 0 27%, rgba(209,221,210,.52) 42%, transparent 70%); }
+    .watercolor-two { width: 57%; height: 90%; right: -12%; bottom: -30%; background: radial-gradient(ellipse at 55% 45%, rgba(190,207,192,.68) 0 26%, rgba(218,228,216,.52) 45%, transparent 72%); }
+    .letter-content { position: relative; z-index: 1; padding: 17mm 14mm 0; }
+    .salutation { font-family: "Segoe Script", "Brush Script MT", cursive; font-size: 31pt; line-height: 1.2; margin: 0 0 7mm -2mm; color: #35473b; }
+    .letter-content p { font-size: 15.2pt; line-height: 1.18; margin: 0 0 6mm; color: #354238; }
+    .letter-content .blessing { margin-top: 1mm; }
+    .letter-content .signature { margin-top: 5mm; line-height: 1.15; }
+    .record-table { position: absolute; z-index: 2; left: 6.5mm; right: 6.5mm; bottom: 23mm; width: calc(100% - 13mm); border-collapse: collapse; table-layout: fixed; color: #111; background: rgba(255,255,255,.94); font-family: Arial, sans-serif; font-size: 7.7pt; }
+    .record-table th, .record-table td { border: 1px solid #555; padding: 1.2mm .6mm; text-align: center; white-space: nowrap; }
+    .record-table th { font-weight: 700; }
+    .record-table .name-col { width: 34mm; text-align: left; }
+    .record-table .total-col { width: 19mm; background: #fff200; font-weight: 700; }
+    .record-table .gross-col { width: 19mm; background: #9fc5e8; font-weight: 700; }
+    .letter-back { display: flex; align-items: center; justify-content: center; }
+    .back-message { z-index: 2; text-align: center; margin-top: 8mm; width: 100%; color: #344238; }
+    .thank-you { font-family: "Segoe Script", "Brush Script MT", cursive; font-size: 68pt; line-height: 1.15; }
+    .department { font-family: Arial, sans-serif; font-size: 21pt; letter-spacing: 5px; margin-top: 7mm; }
+    .church-name { display: flex; align-items: center; justify-content: center; gap: 4mm; margin-top: 36mm; font-size: 20pt; letter-spacing: 3px; }
+    .facebook-mark { display: inline-flex; width: 12mm; height: 12mm; border: 1.2px solid #222; border-radius: 50%; align-items: center; justify-content: center; font-family: Arial, sans-serif; font-weight: 700; font-size: 22pt; letter-spacing: 0; color: #222; }
+    .leaf { position: absolute; width: 48mm; height: 170mm; opacity: .7; border-left: 1.2mm solid #89936c; border-radius: 50%; }
+    .left-leaf { left: -16mm; bottom: -20mm; transform: rotate(-13deg); }
+    .right-leaf { right: -15mm; top: -25mm; transform: rotate(18deg); }
+    .leaf:before, .leaf:after { content: ""; position: absolute; width: 17mm; height: 34mm; background: #819b80; border-radius: 100% 0 100% 0; transform: rotate(25deg); box-shadow: 0 0 1px rgba(0,0,0,.1); }
+    .leaf:before { left: 3mm; top: 22mm; }
+    .leaf:after { left: -19mm; top: 62mm; transform: rotate(205deg); }
+    @media screen { body { background: #e5e7eb; } .print-page { margin: 10mm auto; box-shadow: 0 2px 12px rgba(0,0,0,.18); } }
+    @media print { .print-page { margin: 0; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+</style>
+</head>
+<body>${pages}
+<script>
+    window.onload = function () {
+        setTimeout(function () { window.focus(); window.print(); }, 500);
+    };
+</script>
+</body>
+</html>`);
+        printWindow.document.close();
+        setShowAppreciationModal(false);
+    };
+
+    const [year, month] = selectedMonth.split("-");
             const monthName = MONTH_NAMES[parseInt(month) - 1];
             const wsData = [
                 ["MAC TLDA CHURCH"],
@@ -796,9 +952,162 @@ function Tithes() {
         Swal.fire({ icon: "success", title: "Report Exported", text: activeTab === "year" ? "Church report downloaded, including the Leaderboard sheet." : "Church report downloaded successfully.", timer: 2200, showConfirmButton: false });
     };
 
+
+    // ── Appreciation Letter Generator ─────────────────────────────────────
+    const getAppreciationRecords = (yearValue, leadersToPrint) => {
+        return leadersToPrint.map((leader) => {
+            const partner = getCombinedPartner(leader);
+            const monthlyAmounts = Array.from({ length: 12 }, (_, index) => {
+                const monthKey = `${yearValue}-${String(index + 1).padStart(2, "0")}`;
+                const ownAmount = getMonthlyTotal(leader.id, monthKey);
+                const partnerAmount = partner ? getMonthlyTotal(partner.id, monthKey) : 0;
+                return ownAmount + partnerAmount;
+            });
+
+            // Gross income follows the existing Gross Manager rule:
+            // monthly override when present, otherwise the leader's default gross.
+            const yearlyGross = Array.from({ length: 12 }, (_, index) => {
+                const monthKey = `${yearValue}-${String(index + 1).padStart(2, "0")}`;
+                return Number(getEffectiveGross(leader, monthKey)) || 0;
+            }).reduce((sum, amount) => sum + amount, 0);
+
+            return {
+                id: leader.id,
+                name: getDisplayName(leader),
+                monthlyAmounts,
+                total: monthlyAmounts.reduce((sum, amount) => sum + amount, 0),
+                gross: yearlyGross,
+            };
+        });
+    };
+
+    const escapePrintHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[char]));
+
+    const printAppreciationLetters = (bulk) => {
+        const yearValue = String(appreciationYear).trim();
+        if (!/^\d{4}$/.test(yearValue)) {
+            Swal.fire({ icon: "warning", title: "Invalid year", text: "Please enter a valid four-digit year." });
+            return;
+        }
+
+        let selectedLeaders = bulk
+            ? displayLeaders
+            : displayLeaders.filter((leader) => String(leader.id) === String(appreciationLeaderId));
+
+        if (!bulk && !appreciationLeaderId) {
+            Swal.fire({ icon: "warning", title: "Select a leader", text: "Please select a leader first." });
+            return;
+        }
+        if (!selectedLeaders.length) {
+            Swal.fire({ icon: "info", title: "No records found", text: "There are no leaders to print using the current filters." });
+            return;
+        }
+
+        const records = getAppreciationRecords(yearValue, selectedLeaders);
+        const printWindow = window.open("", "_blank");
+        if (!printWindow) {
+            Swal.fire({ icon: "error", title: "Pop-up blocked", text: "Please allow pop-ups for this site, then try printing again." });
+            return;
+        }
+
+        const money = (amount) => Number(amount || 0).toLocaleString("en-PH", {
+            minimumFractionDigits: 0, maximumFractionDigits: 2
+        });
+        const monthHeaders = MONTH_NAMES.map((name) => `<th>${name}</th>`).join("");
+        const pages = records.map((record) => {
+            const monthCells = record.monthlyAmounts.map((amount) =>
+                `<td>${amount > 0 ? money(amount) : "—"}</td>`
+            ).join("");
+
+            return `
+                <section class="print-page letter-front">
+                    <div class="watercolor watercolor-one"></div>
+                    <div class="watercolor watercolor-two"></div>
+                    <div class="letter-content">
+                        <div class="salutation">Dear ${escapePrintHtml(record.name)},</div>
+                        <p>Thank you for your generosity toward our church (<strong>Modern Acts Church - Cabangan</strong>). Your tithes enable us to continue our service to the Lord. However, your continuing financial support for the church demonstrates your faith in God's plan and how He cares for His sheep.</p>
+                        <p>Your tithing faithfulness is appreciated, so we'd like to let you know that your tithes from January to December ${escapePrintHtml(yearValue)} (last week of December not included) are included below.</p>
+                        <p>Please let me know if you need anything clarified or corrected.</p>
+                        <p class="blessing">God bless! <strong>2 Corinthians 9:7</strong> states that "God loves a cheerful giver."</p>
+                        <p class="signature">Sincerely,<br><strong>Finance Department</strong></p>
+                    </div>
+                    <table class="record-table">
+                        <thead><tr><th class="name-col"></th>${monthHeaders}<th class="total-col">TOTAL</th><th class="gross-col">Gross</th></tr></thead>
+                        <tbody><tr><td class="name-col">${escapePrintHtml(record.name)}</td>${monthCells}<td class="total-col">${money(record.total)}</td><td class="gross-col">${money(record.gross)}</td></tr></tbody>
+                    </table>
+                </section>
+                <section class="print-page letter-back">
+                    <div class="watercolor watercolor-one"></div>
+                    <div class="watercolor watercolor-two"></div>
+                    <div class="leaf left-leaf"></div>
+                    <div class="leaf right-leaf"></div>
+                    <div class="back-message">
+                        <div class="thank-you">Thank you!</div>
+                        <div class="department">FROM FINANCE DEPARTMENT</div>
+                        <div class="church-name"><span class="facebook-mark">f</span> Modern Acts Church - Cabangan</div>
+                    </div>
+                </section>`;
+        }).join("");
+
+        printWindow.document.open();
+        printWindow.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Appreciation Letters - ${escapePrintHtml(yearValue)}</title>
+<style>
+    @page { size: A4 landscape; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; color: #344238; font-family: Georgia, "Times New Roman", serif; }
+    .print-page { position: relative; width: 297mm; height: 210mm; overflow: hidden; page-break-after: always; break-after: page; background: #fff; }
+    .print-page:last-child { page-break-after: auto; break-after: auto; }
+    .watercolor { position: absolute; pointer-events: none; filter: blur(1px); opacity: .58; }
+    .watercolor-one { width: 48%; height: 82%; left: -9%; top: -20%; background: radial-gradient(ellipse at 42% 36%, rgba(193,210,194,.72) 0 27%, rgba(209,221,210,.52) 42%, transparent 70%); }
+    .watercolor-two { width: 57%; height: 90%; right: -12%; bottom: -30%; background: radial-gradient(ellipse at 55% 45%, rgba(190,207,192,.68) 0 26%, rgba(218,228,216,.52) 45%, transparent 72%); }
+    .letter-content { position: relative; z-index: 1; padding: 17mm 14mm 0; }
+    .salutation { font-family: "Segoe Script", "Brush Script MT", cursive; font-size: 31pt; line-height: 1.2; margin: 0 0 7mm -2mm; color: #35473b; }
+    .letter-content p { font-size: 15.2pt; line-height: 1.18; margin: 0 0 6mm; color: #354238; }
+    .letter-content .blessing { margin-top: 1mm; }
+    .letter-content .signature { margin-top: 5mm; line-height: 1.15; }
+    .record-table { position: absolute; z-index: 2; left: 6.5mm; right: 6.5mm; bottom: 23mm; width: calc(100% - 13mm); border-collapse: collapse; table-layout: fixed; color: #111; background: rgba(255,255,255,.94); font-family: Arial, sans-serif; font-size: 7.7pt; }
+    .record-table th, .record-table td { border: 1px solid #555; padding: 1.2mm .6mm; text-align: center; white-space: nowrap; }
+    .record-table th { font-weight: 700; }
+    .record-table .name-col { width: 34mm; text-align: left; }
+    .record-table .total-col { width: 19mm; background: #fff200; font-weight: 700; }
+    .record-table .gross-col { width: 19mm; background: #9fc5e8; font-weight: 700; }
+    .letter-back { display: flex; align-items: center; justify-content: center; }
+    .back-message { z-index: 2; text-align: center; margin-top: 8mm; width: 100%; color: #344238; }
+    .thank-you { font-family: "Segoe Script", "Brush Script MT", cursive; font-size: 68pt; line-height: 1.15; }
+    .department { font-family: Arial, sans-serif; font-size: 21pt; letter-spacing: 5px; margin-top: 7mm; }
+    .church-name { display: flex; align-items: center; justify-content: center; gap: 4mm; margin-top: 36mm; font-size: 20pt; letter-spacing: 3px; }
+    .facebook-mark { display: inline-flex; width: 12mm; height: 12mm; border: 1.2px solid #222; border-radius: 50%; align-items: center; justify-content: center; font-family: Arial, sans-serif; font-weight: 700; font-size: 22pt; letter-spacing: 0; color: #222; }
+    .leaf { position: absolute; width: 48mm; height: 170mm; opacity: .7; border-left: 1.2mm solid #89936c; border-radius: 50%; }
+    .left-leaf { left: -16mm; bottom: -20mm; transform: rotate(-13deg); }
+    .right-leaf { right: -15mm; top: -25mm; transform: rotate(18deg); }
+    .leaf:before, .leaf:after { content: ""; position: absolute; width: 17mm; height: 34mm; background: #819b80; border-radius: 100% 0 100% 0; transform: rotate(25deg); box-shadow: 0 0 1px rgba(0,0,0,.1); }
+    .leaf:before { left: 3mm; top: 22mm; }
+    .leaf:after { left: -19mm; top: 62mm; transform: rotate(205deg); }
+    @media screen { body { background: #e5e7eb; } .print-page { margin: 10mm auto; box-shadow: 0 2px 12px rgba(0,0,0,.18); } }
+    @media print { .print-page { margin: 0; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+</style>
+</head>
+<body>${pages}
+<script>
+    window.onload = function () {
+        setTimeout(function () { window.focus(); window.print(); }, 500);
+    };
+</script>
+</body>
+</html>`);
+        printWindow.document.close();
+        setShowAppreciationModal(false);
+    };
+
     const [year, month] = selectedMonth.split("-");
     const monthLabel = MONTH_NAMES[parseInt(month, 10) - 1]?.toUpperCase() ?? "";
-    const SLOT_COUNT = 4;
+    const SLOT_COUNT = 5;
 
     if (!user) return (
         <div className="layout">
@@ -859,6 +1168,14 @@ function Tithes() {
                         style={{ padding: "8px 14px", borderRadius: "6px", border: "1px solid #d1d5db", background: "#fff", cursor: "pointer", fontSize: "12px", fontWeight: 600 }}>
                         📥 Export Report
                     </button>
+                    <button onClick={() => {
+                        setAppreciationYear(selectedYear);
+                        setAppreciationLeaderId(displayLeaders[0] ? String(displayLeaders[0].id) : "");
+                        setShowAppreciationModal(true);
+                    }}
+                        style={{ padding: "8px 14px", borderRadius: "6px", border: "1px solid #b7c9b8", background: "#edf4ed", color: "#35473b", cursor: "pointer", fontSize: "12px", fontWeight: 700 }}>
+                        ✉ Appreciation Letters
+                    </button>
                 </div>
 
                 {/* ════════════════════════════════════════════════════════════
@@ -869,7 +1186,7 @@ function Tithes() {
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", flexWrap: "wrap", gap: "8px" }}>
                             <div>
                                 <div style={{ fontWeight: 800, fontSize: "16px", color: "#111827" }}>WHOLE MONTH — {monthLabel} {year}</div>
-                                <div style={{ fontSize: "11px", color: "#6b7280" }}>Record weekly tithes for the selected month.</div>
+                                <div style={{ fontSize: "11px", color: "#6b7280" }}>Record weekly tithes for the selected month. Week 5 is available every month and may be left blank.</div>
                             </div>
                             <div style={{ display: "flex", alignItems: "center", gap: "8px", padding: "6px 12px", borderRadius: "6px", border: "1px solid #d1d5db", background: "#fff" }}>
                                 <span style={{ fontSize: "14px" }}>📅</span>
@@ -907,7 +1224,7 @@ function Tithes() {
                                         if (partner) displayTotal += getMonthlyTotal(partner.id, selectedMonth);
                                         const effectiveGross = getEffectiveGross(leader, selectedMonth);
                                         const consistent = isConsistent(leader, displayTotal, selectedMonth);
-                                        const slots = Array.from({ length: SLOT_COUNT }, (_, i) => monthlyTithes.find(t => t.week_number === i + 1) ?? null);
+                                        const slots = Array.from({ length: SLOT_COUNT }, (_, i) => monthlyTithes.find(t => Number(t.week_number) === i + 1) ?? null);
                                         return (
                                             <tr key={leader.id}>
                                                 <td style={ETD({ fontWeight: 700 })}>{(monthPage - 1) * monthPageSize + idx + 1}</td>
@@ -1216,6 +1533,46 @@ function Tithes() {
                     </div>
                 )}
 
+
+                {showAppreciationModal && (
+                    <div onClick={(e) => { if (e.target === e.currentTarget) setShowAppreciationModal(false); }}
+                        style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(15,23,42,.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "18px" }}>
+                        <div style={{ width: "min(520px, 100%)", background: "#fff", borderRadius: "14px", padding: "24px", boxShadow: "0 20px 60px rgba(0,0,0,.25)" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                                <h2 style={{ margin: 0, fontSize: "19px", color: "#263b30" }}>Appreciation Letter Generator</h2>
+                                <button onClick={() => setShowAppreciationModal(false)} style={{ border: "none", background: "transparent", fontSize: "23px", cursor: "pointer", color: "#6b7280" }}>×</button>
+                            </div>
+                            <p style={{ margin: "0 0 18px", fontSize: "12px", color: "#6b7280", lineHeight: 1.5 }}>
+                                Generate a personalized letter using each leader's actual monthly tithes and gross income. Each recipient prints as a two-page front-and-back set.
+                            </p>
+                            <label style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "6px", color: "#374151" }}>RECORD YEAR</label>
+                            <input type="number" min="2000" max="2100" value={appreciationYear}
+                                onChange={(e) => setAppreciationYear(e.target.value)}
+                                style={{ width: "100%", padding: "10px 12px", border: "1px solid #d1d5db", borderRadius: "7px", fontSize: "14px", marginBottom: "15px" }} />
+                            <label style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "6px", color: "#374151" }}>INDIVIDUAL LEADER</label>
+                            <select value={appreciationLeaderId} onChange={(e) => setAppreciationLeaderId(e.target.value)}
+                                style={{ width: "100%", padding: "10px 12px", border: "1px solid #d1d5db", borderRadius: "7px", fontSize: "13px", marginBottom: "18px" }}>
+                                <option value="">Select a leader...</option>
+                                {displayLeaders.map((leader) => (
+                                    <option key={leader.id} value={String(leader.id)}>{getDisplayName(leader)}</option>
+                                ))}
+                            </select>
+                            <div style={{ display: "flex", gap: "9px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                                <button onClick={() => printAppreciationLetters(false)}
+                                    style={{ padding: "10px 14px", border: "1px solid #b7c9b8", borderRadius: "7px", background: "#fff", color: "#35473b", fontWeight: 700, cursor: "pointer" }}>
+                                    Print Individual
+                                </button>
+                                <button onClick={() => printAppreciationLetters(true)} disabled={!displayLeaders.length}
+                                    style={{ padding: "10px 14px", border: "1px solid #35473b", borderRadius: "7px", background: "#35473b", color: "#fff", fontWeight: 700, cursor: displayLeaders.length ? "pointer" : "not-allowed", opacity: displayLeaders.length ? 1 : .5 }}>
+                                    Print Bulk ({displayLeaders.length})
+                                </button>
+                            </div>
+                            <div style={{ marginTop: "12px", fontSize: "11px", color: "#9ca3af" }}>
+                                Bulk printing follows the current search, tribe filter, and A–Z/Z–A sort.
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );
