@@ -192,6 +192,9 @@ function Tithes() {
     const [showAppreciationModal, setShowAppreciationModal] = useState(false);
     const [appreciationYear, setAppreciationYear] = useState(() => new Date().getFullYear().toString());
     const [appreciationLeaderId, setAppreciationLeaderId] = useState("");
+    const [showReceiptModal, setShowReceiptModal] = useState(false);
+    const [receiptYear, setReceiptYear] = useState(() => new Date().getFullYear().toString());
+    const [receiptLeaderId, setReceiptLeaderId] = useState("");
 
     const [selectedMonth, setSelectedMonth] = useState(() => {
         const now = new Date();
@@ -765,160 +768,7 @@ function Tithes() {
 
         } else {
             const numCols = 7;
-        
-    // ── Appreciation Letter Generator ─────────────────────────────────────
-    const getAppreciationRecords = (yearValue, leadersToPrint) => {
-        return leadersToPrint.map((leader) => {
-            const partner = getCombinedPartner(leader);
-            const monthlyAmounts = Array.from({ length: 12 }, (_, index) => {
-                const monthKey = `${yearValue}-${String(index + 1).padStart(2, "0")}`;
-                const ownAmount = getMonthlyTotal(leader.id, monthKey);
-                const partnerAmount = partner ? getMonthlyTotal(partner.id, monthKey) : 0;
-                return ownAmount + partnerAmount;
-            });
-
-            // Gross income follows the existing Gross Manager rule:
-            // monthly override when present, otherwise the leader's default gross.
-            const yearlyGross = Array.from({ length: 12 }, (_, index) => {
-                const monthKey = `${yearValue}-${String(index + 1).padStart(2, "0")}`;
-                return Number(getEffectiveGross(leader, monthKey)) || 0;
-            }).reduce((sum, amount) => sum + amount, 0);
-
-            return {
-                id: leader.id,
-                name: getDisplayName(leader),
-                monthlyAmounts,
-                total: monthlyAmounts.reduce((sum, amount) => sum + amount, 0),
-                gross: yearlyGross,
-            };
-        });
-    };
-
-    const escapePrintHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-    }[char]));
-
-    const printAppreciationLetters = (bulk) => {
-        const yearValue = String(appreciationYear).trim();
-        if (!/^\d{4}$/.test(yearValue)) {
-            Swal.fire({ icon: "warning", title: "Invalid year", text: "Please enter a valid four-digit year." });
-            return;
-        }
-
-        let selectedLeaders = bulk
-            ? displayLeaders
-            : displayLeaders.filter((leader) => String(leader.id) === String(appreciationLeaderId));
-
-        if (!bulk && !appreciationLeaderId) {
-            Swal.fire({ icon: "warning", title: "Select a leader", text: "Please select a leader first." });
-            return;
-        }
-        if (!selectedLeaders.length) {
-            Swal.fire({ icon: "info", title: "No records found", text: "There are no leaders to print using the current filters." });
-            return;
-        }
-
-        const records = getAppreciationRecords(yearValue, selectedLeaders);
-        const printWindow = window.open("", "_blank");
-        if (!printWindow) {
-            Swal.fire({ icon: "error", title: "Pop-up blocked", text: "Please allow pop-ups for this site, then try printing again." });
-            return;
-        }
-
-        const money = (amount) => Number(amount || 0).toLocaleString("en-PH", {
-            minimumFractionDigits: 0, maximumFractionDigits: 2
-        });
-        const monthHeaders = MONTH_NAMES.map((name) => `<th>${name}</th>`).join("");
-        const pages = records.map((record) => {
-            const monthCells = record.monthlyAmounts.map((amount) =>
-                `<td>${amount > 0 ? money(amount) : "—"}</td>`
-            ).join("");
-
-            return `
-                <section class="print-page letter-front">
-                    <div class="watercolor watercolor-one"></div>
-                    <div class="watercolor watercolor-two"></div>
-                    <div class="letter-content">
-                        <div class="salutation">Dear ${escapePrintHtml(record.name)},</div>
-                        <p>Thank you for your generosity toward our church (<strong>Modern Acts Church - Cabangan</strong>). Your tithes enable us to continue our service to the Lord. However, your continuing financial support for the church demonstrates your faith in God's plan and how He cares for His sheep.</p>
-                        <p>Your tithing faithfulness is appreciated, so we'd like to let you know that your tithes from January to December ${escapePrintHtml(yearValue)} (last week of December not included) are included below.</p>
-                        <p>Please let me know if you need anything clarified or corrected.</p>
-                        <p class="blessing">God bless! <strong>2 Corinthians 9:7</strong> states that "God loves a cheerful giver."</p>
-                        <p class="signature">Sincerely,<br><strong>Finance Department</strong></p>
-                    </div>
-                    <table class="record-table">
-                        <thead><tr><th class="name-col"></th>${monthHeaders}<th class="total-col">TOTAL</th><th class="gross-col">Gross</th></tr></thead>
-                        <tbody><tr><td class="name-col">${escapePrintHtml(record.name)}</td>${monthCells}<td class="total-col">${money(record.total)}</td><td class="gross-col">${money(record.gross)}</td></tr></tbody>
-                    </table>
-                </section>
-                <section class="print-page letter-back">
-                    <div class="watercolor watercolor-one"></div>
-                    <div class="watercolor watercolor-two"></div>
-                    <div class="leaf left-leaf"></div>
-                    <div class="leaf right-leaf"></div>
-                    <div class="back-message">
-                        <div class="thank-you">Thank you!</div>
-                        <div class="department">FROM FINANCE DEPARTMENT</div>
-                        <div class="church-name"><span class="facebook-mark">f</span> Modern Acts Church - Cabangan</div>
-                    </div>
-                </section>`;
-        }).join("");
-
-        printWindow.document.open();
-        printWindow.document.write(`<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8" />
-<title>Appreciation Letters - ${escapePrintHtml(yearValue)}</title>
-<style>
-    @page { size: A4 landscape; margin: 0; }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; color: #344238; font-family: Georgia, "Times New Roman", serif; }
-    .print-page { position: relative; width: 297mm; height: 210mm; overflow: hidden; page-break-after: always; break-after: page; background: #fff; }
-    .print-page:last-child { page-break-after: auto; break-after: auto; }
-    .watercolor { position: absolute; pointer-events: none; filter: blur(1px); opacity: .58; }
-    .watercolor-one { width: 48%; height: 82%; left: -9%; top: -20%; background: radial-gradient(ellipse at 42% 36%, rgba(193,210,194,.72) 0 27%, rgba(209,221,210,.52) 42%, transparent 70%); }
-    .watercolor-two { width: 57%; height: 90%; right: -12%; bottom: -30%; background: radial-gradient(ellipse at 55% 45%, rgba(190,207,192,.68) 0 26%, rgba(218,228,216,.52) 45%, transparent 72%); }
-    .letter-content { position: relative; z-index: 1; padding: 17mm 14mm 0; }
-    .salutation { font-family: "Segoe Script", "Brush Script MT", cursive; font-size: 31pt; line-height: 1.2; margin: 0 0 7mm -2mm; color: #35473b; }
-    .letter-content p { font-size: 15.2pt; line-height: 1.18; margin: 0 0 6mm; color: #354238; }
-    .letter-content .blessing { margin-top: 1mm; }
-    .letter-content .signature { margin-top: 5mm; line-height: 1.15; }
-    .record-table { position: absolute; z-index: 2; left: 6.5mm; right: 6.5mm; bottom: 23mm; width: calc(100% - 13mm); border-collapse: collapse; table-layout: fixed; color: #111; background: rgba(255,255,255,.94); font-family: Arial, sans-serif; font-size: 7.7pt; }
-    .record-table th, .record-table td { border: 1px solid #555; padding: 1.2mm .6mm; text-align: center; white-space: nowrap; }
-    .record-table th { font-weight: 700; }
-    .record-table .name-col { width: 34mm; text-align: left; }
-    .record-table .total-col { width: 19mm; background: #fff200; font-weight: 700; }
-    .record-table .gross-col { width: 19mm; background: #9fc5e8; font-weight: 700; }
-    .letter-back { display: flex; align-items: center; justify-content: center; }
-    .back-message { z-index: 2; text-align: center; margin-top: 8mm; width: 100%; color: #344238; }
-    .thank-you { font-family: "Segoe Script", "Brush Script MT", cursive; font-size: 68pt; line-height: 1.15; }
-    .department { font-family: Arial, sans-serif; font-size: 21pt; letter-spacing: 5px; margin-top: 7mm; }
-    .church-name { display: flex; align-items: center; justify-content: center; gap: 4mm; margin-top: 36mm; font-size: 20pt; letter-spacing: 3px; }
-    .facebook-mark { display: inline-flex; width: 12mm; height: 12mm; border: 1.2px solid #222; border-radius: 50%; align-items: center; justify-content: center; font-family: Arial, sans-serif; font-weight: 700; font-size: 22pt; letter-spacing: 0; color: #222; }
-    .leaf { position: absolute; width: 48mm; height: 170mm; opacity: .7; border-left: 1.2mm solid #89936c; border-radius: 50%; }
-    .left-leaf { left: -16mm; bottom: -20mm; transform: rotate(-13deg); }
-    .right-leaf { right: -15mm; top: -25mm; transform: rotate(18deg); }
-    .leaf:before, .leaf:after { content: ""; position: absolute; width: 17mm; height: 34mm; background: #819b80; border-radius: 100% 0 100% 0; transform: rotate(25deg); box-shadow: 0 0 1px rgba(0,0,0,.1); }
-    .leaf:before { left: 3mm; top: 22mm; }
-    .leaf:after { left: -19mm; top: 62mm; transform: rotate(205deg); }
-    @media screen { body { background: #e5e7eb; } .print-page { margin: 10mm auto; box-shadow: 0 2px 12px rgba(0,0,0,.18); } }
-    @media print { .print-page { margin: 0; box-shadow: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
-</style>
-</head>
-<body>${pages}
-<script>
-    window.onload = function () {
-        setTimeout(function () { window.focus(); window.print(); }, 500);
-    };
-</script>
-</body>
-</html>`);
-        printWindow.document.close();
-        setShowAppreciationModal(false);
-    };
-
-    const [year, month] = selectedMonth.split("-");
+            const [year, month] = selectedMonth.split("-");
             const monthName = MONTH_NAMES[parseInt(month) - 1];
             const wsData = [
                 ["MAC TLDA CHURCH"],
@@ -952,7 +802,6 @@ function Tithes() {
         Swal.fire({ icon: "success", title: "Report Exported", text: activeTab === "year" ? "Church report downloaded, including the Leaderboard sheet." : "Church report downloaded successfully.", timer: 2200, showConfirmButton: false });
     };
 
-
     // ── Appreciation Letter Generator ─────────────────────────────────────
     const getAppreciationRecords = (yearValue, leadersToPrint) => {
         return leadersToPrint.map((leader) => {
@@ -964,12 +813,10 @@ function Tithes() {
                 return ownAmount + partnerAmount;
             });
 
-            // Gross income follows the existing Gross Manager rule:
-            // monthly override when present, otherwise the leader's default gross.
-            const yearlyGross = Array.from({ length: 12 }, (_, index) => {
-                const monthKey = `${yearValue}-${String(index + 1).padStart(2, "0")}`;
-                return Number(getEffectiveGross(leader, monthKey)) || 0;
-            }).reduce((sum, amount) => sum + amount, 0);
+            // Appreciation letter shows the leader's GROSS INCOME from their profile
+            // as a single figure. Do not add the monthly gross overrides together:
+            // that would multiply a monthly salary (e.g. 25,000) across 12 months.
+            const yearlyGross = Number(leader.gross_income) || 0;
 
             return {
                 id: leader.id,
@@ -1103,6 +950,169 @@ function Tithes() {
 </html>`);
         printWindow.document.close();
         setShowAppreciationModal(false);
+    };
+
+
+    // ── Church E-Receipt Generator ─────────────────────────────────────────
+    // Only the leader name and yearly tithe total are auto-filled.
+    // All other receipt fields remain blank for handwritten completion.
+    const escapeReceiptHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[char]));
+
+    const printTitheReceipts = (bulk) => {
+        const yearValue = String(receiptYear).trim();
+        if (!/^\d{4}$/.test(yearValue)) {
+            Swal.fire({ icon: "warning", title: "Invalid year", text: "Please enter a valid four-digit year." });
+            return;
+        }
+
+        const selectedLeaders = bulk
+            ? displayLeaders
+            : displayLeaders.filter((leader) => String(leader.id) === String(receiptLeaderId));
+
+        if (!bulk && !receiptLeaderId) {
+            Swal.fire({ icon: "warning", title: "Select a leader", text: "Please select a leader first." });
+            return;
+        }
+        if (!selectedLeaders.length) {
+            Swal.fire({ icon: "info", title: "No leaders found", text: "There are no leaders to print using the current filters." });
+            return;
+        }
+
+        const records = selectedLeaders.map((leader) => {
+            const partner = getCombinedPartner(leader);
+            const monthlyAmounts = Array.from({ length: 12 }, (_, index) => {
+                const monthKey = `${yearValue}-${String(index + 1).padStart(2, "0")}`;
+                return getMonthlyTotal(leader.id, monthKey) +
+                    (partner ? getMonthlyTotal(partner.id, monthKey) : 0);
+            });
+            return {
+                name: getDisplayName(leader),
+                total: monthlyAmounts.reduce((sum, amount) => sum + amount, 0)
+            };
+        });
+
+        const printWindow = window.open("", "_blank");
+        if (!printWindow) {
+            Swal.fire({ icon: "error", title: "Pop-up blocked", text: "Please allow pop-ups for this site, then try printing again." });
+            return;
+        }
+
+        const money = (amount) => Number(amount || 0).toLocaleString("en-PH", {
+            minimumFractionDigits: 0, maximumFractionDigits: 2
+        });
+
+        const receipts = records.map((record, index) => `
+            <article class="receipt">
+                <div class="receipt-frame">
+                    <header class="brand">MODERN ACTS CHURCH</header>
+                    <div class="receipt-body">
+                        <section class="left-fields">
+                            <div class="field name-field"><span>Name</span><strong>${escapeReceiptHtml(record.name)}</strong></div>
+                            <div class="field"><span>Address</span><i></i></div>
+                            <div class="field"><span>Email</span><i></i></div>
+                            <div class="field received"><span>Received by</span><strong class="signature">Rev. Aristotle M. Apostol</strong></div>
+                            <div class="thanks">Thank you &amp;<br/>God bless your generosity!</div>
+                        </section>
+
+                        <section class="middle-fields">
+                            <div class="field contact"><span>Contact No.</span><i></i></div>
+                            <div class="giving-list">
+                                <div class="tithe-line"><span>TITHE</span><b>₱ ${money(record.total)}</b></div>
+                                <div><span>OFFERING</span><i></i></div>
+                                <div><span>DONATION</span><i></i></div>
+                                <div><span>MISSION</span><i></i></div>
+                                <div><span>LOVEGIFT</span><i></i></div>
+                                <div><span>OTHERS</span><i></i></div>
+                                <div class="total"><strong>TOTAL</strong><i></i></div>
+                            </div>
+                            <div class="payment">
+                                <div>Cash <span class="check"></span></div>
+                                <div>GCash <span class="check"></span></div>
+                                <div>Bank Transfer <span class="check"></span></div>
+                            </div>
+                        </section>
+
+                        <aside class="right-fields">
+                            <div class="church-seal">MAC</div>
+                            <div class="church-location">CABANGAN, ZAMBALES</div>
+                            <div class="verse">"Remember this: Whoever sows sparingly will also reap sparingly, and whoever sows generously will also reap generously."</div>
+                            <strong class="verse-ref">2 CORINTHIANS 9:6</strong>
+                            <div class="invoice">Invoice No.<br/><b>________________</b></div>
+                        </aside>
+                    </div>
+                </div>
+            </article>
+        `).join("");
+
+        printWindow.document.open();
+        printWindow.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>MAC Tithe Receipts - ${escapeReceiptHtml(yearValue)}</title>
+<style>
+    @page { size: A4 portrait; margin: 8mm; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; font-family: Arial, Helvetica, sans-serif; color: #111; }
+    body { background: #e5e7eb; }
+    .receipt {
+        width: 194mm; height: 88mm; margin: 0 auto 5mm;
+        page-break-inside: avoid; break-inside: avoid;
+        background: #fff; padding: 2mm;
+    }
+    .receipt-frame { width: 100%; height: 100%; border: .65mm solid #171717; padding: 2.2mm 3mm; }
+    .brand { color: #b88d32; font-size: 19pt; font-weight: 900; letter-spacing: .4px; line-height: 1; margin-bottom: 2mm; }
+    .receipt-body { display: grid; grid-template-columns: 1.55fr .86fr .88fr; gap: 3mm; height: calc(100% - 9mm); }
+    .left-fields, .middle-fields, .right-fields { min-width: 0; display: flex; flex-direction: column; gap: 1.5mm; }
+    .field { border: .35mm solid #222; border-radius: 2mm; padding: 1mm 2mm; min-height: 11mm; position: relative; }
+    .field span { display: block; font-size: 7.2pt; line-height: 1; margin-bottom: 1mm; }
+    .field i { display: block; min-height: 4mm; font-style: normal; }
+    .name-field { min-height: 12mm; }
+    .name-field strong { display: block; font-size: 11pt; line-height: 1.1; overflow-wrap: anywhere; }
+    .received { min-height: 10mm; }
+    .received .signature { position: absolute; left: 25mm; bottom: 1mm; font-size: 8.5pt; white-space: nowrap; }
+    .thanks { margin: auto 0 0 15mm; font-family: Georgia, serif; font-size: 17pt; line-height: 1.05; font-weight: 700; }
+    .contact { min-height: 12mm; }
+    .giving-list { border: .35mm solid #222; border-radius: 2mm; padding: 1.2mm 2mm; flex: 1; display: flex; flex-direction: column; justify-content: space-around; }
+    .giving-list > div { display: flex; justify-content: space-between; align-items: center; gap: 2mm; font-size: 7.3pt; line-height: 1.1; }
+    .giving-list i { display: inline-block; width: 18mm; border-bottom: .25mm solid #222; height: 3mm; }
+    .giving-list .tithe-line b { display: inline-block; min-width: 18mm; text-align: right; font-size: 8pt; font-weight: 700; white-space: nowrap; }
+    .giving-list .total { border-top: .35mm solid #222; padding-top: 1mm; font-size: 9pt; }
+    .giving-list .total i { width: 18mm; height: 3mm; border-bottom: .25mm solid #222; }
+    .payment { border: .35mm solid #222; border-radius: 2mm; padding: 1mm 2mm; display: grid; grid-template-columns: 1fr 1fr; gap: 1mm; font-size: 7.2pt; }
+    .payment > div { display: flex; justify-content: space-between; align-items: center; gap: 1mm; }
+    .check { width: 4mm; height: 4mm; border: .35mm solid #111; display: inline-block; flex: 0 0 auto; }
+    .right-fields { align-items: center; text-align: center; justify-content: space-around; padding: 0 1mm; }
+    .church-seal { width: 22mm; height: 22mm; border: 1mm double #111; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: Georgia, serif; font-size: 19pt; font-weight: 900; }
+    .church-location { font-size: 5.5pt; letter-spacing: .6px; margin-top: -2mm; }
+    .verse { color: #b88d32; font-size: 7pt; font-weight: 700; line-height: 1.15; }
+    .verse-ref { color: #b88d32; font-size: 8pt; }
+    .invoice { font-size: 7pt; line-height: 1.6; margin-top: 1mm; }
+    .invoice b { font-size: 9pt; letter-spacing: .5px; }
+    @media screen {
+        .receipt { box-shadow: 0 2px 8px rgba(0,0,0,.18); margin-top: 8mm; }
+    }
+    @media print {
+        body { background: #fff; }
+        .receipt { margin: 0 auto 4mm; box-shadow: none; }
+        .receipt:nth-child(3n) { page-break-after: always; break-after: page; }
+        .receipt:last-child { page-break-after: auto; break-after: auto; }
+        * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+</style>
+</head>
+<body>${receipts}
+<script>
+window.onload = function () {
+    setTimeout(function () { window.focus(); window.print(); }, 500);
+};
+</script>
+</body>
+</html>`);
+        printWindow.document.close();
+        setShowReceiptModal(false);
     };
 
     const [year, month] = selectedMonth.split("-");
@@ -1176,6 +1186,14 @@ function Tithes() {
                         style={{ padding: "8px 14px", borderRadius: "6px", border: "1px solid #b7c9b8", background: "#edf4ed", color: "#35473b", cursor: "pointer", fontSize: "12px", fontWeight: 700 }}>
                         ✉ Appreciation Letters
                     </button>
+                    <button onClick={() => {
+                        setReceiptYear(selectedYear);
+                        setReceiptLeaderId(displayLeaders[0] ? String(displayLeaders[0].id) : "");
+                        setShowReceiptModal(true);
+                    }}
+                        style={{ padding: "8px 14px", borderRadius: "6px", border: "1px solid #b88d32", background: "#fffaf0", color: "#8a6826", cursor: "pointer", fontSize: "12px", fontWeight: 700 }}>
+                        🧾 Generate E-Receipt
+                    </button>
                 </div>
 
                 {/* ════════════════════════════════════════════════════════════
@@ -1196,7 +1214,7 @@ function Tithes() {
                         </div>
 
                         <div style={{ overflowX: "auto", border: "1px solid #000" }}>
-                            <table style={{ width: "100%", fontSize: "11px", borderCollapse: "collapse", minWidth: "900px" }}>
+                            <table style={{ width: "100%", fontSize: "11px", borderCollapse: "collapse", minWidth: "1080px" }}>
                                 <thead style={{ position: "sticky", top: 0, zIndex: 10 }}>
                                     <tr>
                                         <th rowSpan={2} style={ETH({ width: "32px", verticalAlign: "middle" })}>NO.</th>
@@ -1533,7 +1551,6 @@ function Tithes() {
                     </div>
                 )}
 
-
                 {showAppreciationModal && (
                     <div onClick={(e) => { if (e.target === e.currentTarget) setShowAppreciationModal(false); }}
                         style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(15,23,42,.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "18px" }}>
@@ -1543,7 +1560,7 @@ function Tithes() {
                                 <button onClick={() => setShowAppreciationModal(false)} style={{ border: "none", background: "transparent", fontSize: "23px", cursor: "pointer", color: "#6b7280" }}>×</button>
                             </div>
                             <p style={{ margin: "0 0 18px", fontSize: "12px", color: "#6b7280", lineHeight: 1.5 }}>
-                                Generate a personalized letter using each leader's actual monthly tithes and gross income. Each recipient prints as a two-page front-and-back set.
+                                Generate a personalized letter using each leader's actual monthly tithes and profile gross income. Gross is shown once, not summed across the months. Each recipient prints as a two-page front-and-back set.
                             </p>
                             <label style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "6px", color: "#374151" }}>RECORD YEAR</label>
                             <input type="number" min="2000" max="2100" value={appreciationYear}
@@ -1573,6 +1590,47 @@ function Tithes() {
                         </div>
                     </div>
                 )}
+
+                {showReceiptModal && (
+                    <div onClick={(e) => { if (e.target === e.currentTarget) setShowReceiptModal(false); }}
+                        style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(15,23,42,.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "18px" }}>
+                        <div style={{ width: "min(520px, 100%)", background: "#fff", borderRadius: "14px", padding: "24px", boxShadow: "0 20px 60px rgba(0,0,0,.25)" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                                <h2 style={{ margin: 0, fontSize: "19px", color: "#263b30" }}>Church E-Receipt Generator</h2>
+                                <button onClick={() => setShowReceiptModal(false)} style={{ border: "none", background: "transparent", fontSize: "23px", cursor: "pointer", color: "#6b7280" }}>×</button>
+                            </div>
+                            <p style={{ margin: "0 0 18px", fontSize: "12px", color: "#6b7280", lineHeight: 1.5 }}>
+                                Automatically fills the leader's name and annual tithes amount on the TITHE line. The TOTAL line, contact details, other giving categories, payment method, and invoice number remain blank for handwritten completion.
+                            </p>
+                            <label style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "6px", color: "#374151" }}>RECORD YEAR</label>
+                            <input type="number" min="2000" max="2100" value={receiptYear}
+                                onChange={(e) => setReceiptYear(e.target.value)}
+                                style={{ width: "100%", padding: "10px 12px", border: "1px solid #d1d5db", borderRadius: "7px", fontSize: "14px", marginBottom: "15px" }} />
+                            <label style={{ display: "block", fontSize: "12px", fontWeight: 700, marginBottom: "6px", color: "#374151" }}>INDIVIDUAL LEADER</label>
+                            <select value={receiptLeaderId} onChange={(e) => setReceiptLeaderId(e.target.value)}
+                                style={{ width: "100%", padding: "10px 12px", border: "1px solid #d1d5db", borderRadius: "7px", fontSize: "13px", marginBottom: "18px" }}>
+                                <option value="">Select a leader...</option>
+                                {displayLeaders.map((leader) => (
+                                    <option key={leader.id} value={String(leader.id)}>{getDisplayName(leader)}</option>
+                                ))}
+                            </select>
+                            <div style={{ display: "flex", gap: "9px", justifyContent: "flex-end", flexWrap: "wrap" }}>
+                                <button onClick={() => printTitheReceipts(false)}
+                                    style={{ padding: "10px 14px", border: "1px solid #b7c9b8", borderRadius: "7px", background: "#fff", color: "#35473b", fontWeight: 700, cursor: "pointer" }}>
+                                    Print Individual
+                                </button>
+                                <button onClick={() => printTitheReceipts(true)} disabled={!displayLeaders.length}
+                                    style={{ padding: "10px 14px", border: "1px solid #35473b", borderRadius: "7px", background: "#35473b", color: "#fff", fontWeight: 700, cursor: displayLeaders.length ? "pointer" : "not-allowed", opacity: displayLeaders.length ? 1 : .5 }}>
+                                    Print Bulk ({displayLeaders.length})
+                                </button>
+                            </div>
+                            <div style={{ marginTop: "12px", fontSize: "11px", color: "#9ca3af" }}>
+                                Bulk printing follows the current search, tribe filter, and A–Z/Z–A sort. Three compact receipts are arranged per A4 page.
+                            </div>
+                        </div>
+                    </div>
+                )}
+
             </div>
         </div>
     );
